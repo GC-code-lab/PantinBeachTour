@@ -501,7 +501,6 @@ unlaunchButton.addEventListener("click", async () => {
 const timingSection = document.getElementById("timing-section");
 const timingFields = document.getElementById("timing-fields");
 const timingMessage = document.getElementById("timing-message");
-const timingTimeline = document.getElementById("timing-timeline");
 const timingInputs = {
   show_timing: document.getElementById("timing-show"),
   saturday_start: document.getElementById("timing-saturday"),
@@ -528,49 +527,8 @@ function readTimingForm() {
   };
 }
 
-// Mini-frise : une barre par journée, de l'heure de début à l'heure de fin prévue,
-// sur une échelle commune (au moins 8h → 20h).
-function renderTimingTimeline(days) {
-  timingTimeline.innerHTML = "";
-  const spans = days.map((day) => {
-    const start = parseClock(day.key === "saturday" ? timingInputs.saturday_start.value : timingInputs.sunday_start.value);
-    const end = start + day.rows.reduce((total, row) => total + scheduleRowDuration(row, { ...tournamentSettings, ...readTimingForm() }), 0);
-    return { day, start, end };
-  });
-  const scaleStart = Math.min(8 * 60, ...spans.map((s) => Math.floor(s.start / 60) * 60));
-  const scaleEnd = Math.max(20 * 60, ...spans.map((s) => Math.ceil(s.end / 60) * 60));
-  const percent = (minutes) => ((minutes - scaleStart) / (scaleEnd - scaleStart)) * 100;
-
-  spans.forEach(({ day, start, end }) => {
-    const line = document.createElement("div");
-    line.className = "timeline-line";
-
-    if (days.length > 1) {
-      const label = document.createElement("span");
-      label.className = "timeline-day";
-      label.textContent = day.categories.length === 1 ? `${day.dayName} · ${day.categories[0]}` : day.dayName;
-      line.appendChild(label);
-    }
-
-    const track = document.createElement("div");
-    track.className = "timeline-track";
-    const bar = document.createElement("div");
-    bar.className = "timeline-bar";
-    bar.style.left = `${percent(start)}%`;
-    bar.style.width = `${percent(end) - percent(start)}%`;
-    track.appendChild(bar);
-    line.appendChild(track);
-
-    const range = document.createElement("span");
-    range.className = "timeline-range";
-    range.textContent = `${formatClock(start)} → ${formatClock(end)}`;
-    line.appendChild(range);
-
-    timingTimeline.appendChild(line);
-  });
-}
-
-// Champs utiles selon la formule et les formats + frise, recalculés à chaque frappe.
+// Champs utiles selon la formule et les formats + heure de fin de chaque journée
+// ("fin 17h30", à côté de son heure de début), recalculés à chaque frappe.
 function updateTimingPreview() {
   const values = readTimingForm();
   timingFields.hidden = !values.show_timing;
@@ -589,8 +547,8 @@ function updateTimingPreview() {
   document.getElementById("timing-saturday-field").hidden = !saturday;
   if (saturday) document.getElementById("timing-saturday-label").textContent = dayLabel(saturday);
   document.getElementById("timing-sunday-label").textContent = days.length > 1 ? dayLabel(sunday) : "Début";
-
-  renderTimingTimeline(days);
+  document.getElementById("timing-saturday-end").textContent = saturday ? `fin ${saturday.rows.endTime}` : "";
+  document.getElementById("timing-sunday-end").textContent = `fin ${sunday.rows.endTime}`;
 }
 
 function renderTimingForm() {

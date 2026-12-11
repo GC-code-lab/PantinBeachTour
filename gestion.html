@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gestion du tournoi — Sand System Tournament</title>
-  <link rel="stylesheet" href="css/style.css?v=75">
+  <link rel="stylesheet" href="css/style.css?v=76">
 </head>
 <body>
   <header class="site-header">
@@ -78,11 +78,11 @@
             <div class="timing-grid">
               <div id="timing-saturday-field">
                 <label for="timing-saturday" id="timing-saturday-label">Samedi</label>
-                <input type="time" id="timing-saturday" required>
+                <span class="input-unit"><input type="time" id="timing-saturday" required><span id="timing-saturday-end"></span></span>
               </div>
               <div>
                 <label for="timing-sunday" id="timing-sunday-label">Début</label>
-                <input type="time" id="timing-sunday" required>
+                <span class="input-unit"><input type="time" id="timing-sunday" required><span id="timing-sunday-end"></span></span>
               </div>
             </div>
 
@@ -100,8 +100,6 @@
                 <span class="input-unit"><input type="number" id="timing-2x21" min="5" max="240" step="5" required><span>min</span></span>
               </div>
             </div>
-
-            <div id="timing-timeline" class="timing-timeline"></div>
           </div>
           <p id="timing-message" class="form-message"></p>
         </div>
@@ -347,6 +345,6 @@
   <script src="js/supabaseClient.js?v=1"></script>
   <script src="js/tournoi-commun.js?v=7"></script>
   <script src="js/nav.js?v=6"></script>
-  <script src="js/gestion.js?v=80"></script>
+  <script src="js/gestion.js?v=81"></script>
 </body>
 </html>

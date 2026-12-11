@@ -374,49 +374,8 @@ section {
   width: 5rem;
 }
 
-/* Mini-frise : une barre par journée, du début à la fin prévue. */
-.timing-timeline {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.timeline-line {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 0.75rem;
-  font-size: 0.85rem;
-  color: var(--color-text-muted);
-}
-
-.timeline-line:not(:has(.timeline-day)) {
-  grid-template-columns: 1fr auto;
-}
-
-.timeline-day {
-  min-width: 7rem;
-}
-
-.timeline-track {
-  position: relative;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--color-border);
-}
-
-.timeline-bar {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-radius: 4px;
-  background: var(--color-ocean);
-}
-
-.timeline-range {
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text);
-  font-weight: 600;
+.input-unit input[type="time"] {
+  width: auto;
 }
 
 .days-section {
