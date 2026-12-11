@@ -415,6 +415,11 @@ section {
   width: auto;
 }
 
+/* Outil développeur (Propriétaire uniquement), onglet Inscription. */
+.dev-tools {
+  margin-top: 1rem;
+}
+
 /* Lancement du tournoi (onglet Formule). */
 .launched-block {
   display: flex;

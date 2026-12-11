@@ -217,6 +217,7 @@ supabaseClient.auth.onAuthStateChange(async (_event, session) => {
     .eq("user_id", session.user.id)
     .maybeSingle();
   applyRoleUI(profile ? profile.role : null);
+  showDevToolsIfOwner();
 
   // Les réglages d'abord : loadAdminData en dépend (formats de jeu, tournoi lancé).
   await loadTournamentFormats();
@@ -911,6 +912,82 @@ importPreviewButton.addEventListener("click", () => {
 importCancelButton.addEventListener("click", () => {
   resetImportPreview();
   importMessage.textContent = "";
+});
+
+// --- Outil développeur : équipes test (onglet Inscription) ---
+// Visible uniquement pour le compte Propriétaire (fetchOwnerEmail : l'email n'est
+// donné qu'à un admin connecté). Complète la catégorie sélectionnée jusqu'au nombre
+// d'équipes de la formule (12, 16 ou 24) avec des joueurs aux noms aléatoires et des
+// points aléatoires, pour tester le site. Ce n'est qu'un affichage : côté base, toute
+// insertion d'équipe reste réservée aux admins (RLS), comme le formulaire classique.
+const devTools = document.getElementById("dev-tools");
+const devGenerateButton = document.getElementById("dev-generate-teams");
+const devMessage = document.getElementById("dev-message");
+
+const TEST_NOMS = [
+  "MARTIN", "BERNARD", "DUBOIS", "THOMAS", "ROBERT", "RICHARD", "PETIT", "DURAND", "LEROY", "MOREAU",
+  "SIMON", "LAURENT", "LEFEBVRE", "MICHEL", "GARCIA", "DAVID", "BERTRAND", "ROUX", "VINCENT", "FOURNIER",
+  "MOREL", "GIRARD", "ANDRE", "LEFEVRE", "MERCIER", "DUPONT", "LAMBERT", "BONNET", "FRANCOIS", "MARTINEZ",
+  "LEGRAND", "GARNIER", "FAURE", "ROUSSEAU", "BLANC", "GUERIN", "MULLER", "HENRY", "ROUSSEL", "NICOLAS",
+  "PERRIN", "MORIN", "MATHIEU", "CLEMENT", "GAUTHIER", "DUMONT", "LOPEZ", "FONTAINE", "CHEVALIER", "ROBIN",
+];
+const TEST_PRENOMS = {
+  Hommes: ["Lucas", "Hugo", "Louis", "Gabriel", "Arthur", "Jules", "Adam", "Nathan", "Paul", "Tom",
+    "Léo", "Raphaël", "Théo", "Noé", "Victor", "Maxime", "Antoine", "Baptiste", "Clément", "Romain"],
+  Femmes: ["Emma", "Jade", "Louise", "Alice", "Chloé", "Lina", "Léa", "Manon", "Inès", "Camille",
+    "Sarah", "Julie", "Zoé", "Clara", "Anna", "Lucie", "Margaux", "Pauline", "Marie", "Elsa"],
+};
+const FORMAT_TEAM_COUNTS = { 12: 12, 16: 16, "12-quali16": 24 };
+
+function randomItem(list) {
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+async function showDevToolsIfOwner() {
+  const ownerEmail = await fetchOwnerEmail();
+  devTools.hidden = !(ownerEmail && ownerEmail === currentUserEmail);
+}
+
+devGenerateButton.addEventListener("click", async () => {
+  const category = currentCategory;
+  const existing = allTeams.filter((team) => team.category === category);
+  const target = FORMAT_TEAM_COUNTS[currentFormat] || 12;
+  const missing = target - existing.length;
+  if (missing <= 0) {
+    devMessage.textContent = `Déjà ${existing.length} équipes.`;
+    devMessage.style.color = "var(--color-coral)";
+    return;
+  }
+
+  const usedNames = new Set(allTeams.map((team) => team.name));
+  const newTeams = [];
+  while (newTeams.length < missing) {
+    const nom1 = randomItem(TEST_NOMS);
+    const nom2 = randomItem(TEST_NOMS);
+    const name = `${nom1}/${nom2}`;
+    if (nom1 === nom2 || usedNames.has(name)) continue;
+    usedNames.add(name);
+    newTeams.push({
+      category,
+      name,
+      player1_nom: nom1,
+      player1_prenom: randomItem(TEST_PRENOMS[category]),
+      player2_nom: nom2,
+      player2_prenom: randomItem(TEST_PRENOMS[category]),
+      points: Math.floor(Math.random() * 500),
+    });
+  }
+
+  devGenerateButton.disabled = true;
+  const { error } = await supabaseClient.from("teams").insert(newTeams);
+  devGenerateButton.disabled = false;
+  if (error) {
+    devMessage.textContent = "Erreur : " + error.message;
+    devMessage.style.color = "var(--color-coral)";
+    return;
+  }
+  devMessage.textContent = "";
+  loadAdminData();
 });
 
 importConfirmButton.addEventListener("click", async () => {

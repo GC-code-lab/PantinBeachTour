@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gestion du tournoi — Sand System Tournament</title>
-  <link rel="stylesheet" href="css/style.css?v=76">
+  <link rel="stylesheet" href="css/style.css?v=77">
 </head>
 <body>
   <header class="site-header">
@@ -120,6 +120,11 @@
         <button type="button" class="category-button active" data-category="Hommes">Hommes</button>
         <button type="button" class="category-button" data-category="Femmes">Femmes</button>
       </div>
+
+      <section id="dev-tools" class="dev-tools" hidden>
+        <button id="dev-generate-teams" type="button" class="button button-sm">🧪 Équipes test</button>
+        <p id="dev-message" class="form-message"></p>
+      </section>
 
       <section>
         <h2>Inscrire une équipe</h2>
@@ -345,6 +350,6 @@
   <script src="js/supabaseClient.js?v=1"></script>
   <script src="js/tournoi-commun.js?v=7"></script>
   <script src="js/nav.js?v=6"></script>
-  <script src="js/gestion.js?v=81"></script>
+  <script src="js/gestion.js?v=82"></script>
 </body>
 </html>
