@@ -340,6 +340,7 @@ async function loadQualifs({ silent = false } = {}) {
   const [{ data: teams, error: teamsError }, { data: matches, error: matchesError }] = await Promise.all([
     supabaseClient.from("teams").select("*").eq("category", category),
     supabaseClient.from("matches").select("*, sets(*)").eq("category", category).in("phase", PHASES_QUALIF),
+    fetchTournamentSettings(), // formats de jeu : qui a gagné un match
   ]);
 
   if (category !== currentCategory) return;

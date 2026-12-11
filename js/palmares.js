@@ -74,6 +74,9 @@ function renderArchives(archives) {
         bracketContainer.appendChild(createNote("Pas de données pour cette catégorie."));
         return;
       }
+      // Formats de jeu de CE tournoi (archivés avec lui ; valeurs par défaut pour les
+      // tournois sauvegardés avant que les formats soient réglables).
+      useMatchFormats({ format: archive.data.format || null, match_formats: archive.data.match_formats || null });
       renderBracket(bracketContainer, categoryData.teams, categoryData.matches);
     }
 

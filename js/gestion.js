@@ -27,6 +27,8 @@ tabButtons.forEach((button) => {
     tabPanels.forEach((panel) => (panel.hidden = true));
     button.classList.add("active");
     document.getElementById(button.dataset.tab).hidden = false;
+    // Des scores ont pu être saisis depuis : le verrouillage des formats est à rafraîchir.
+    if (button.dataset.tab === "tab-formule") renderMatchFormatsForm();
   });
 });
 
@@ -240,6 +242,7 @@ async function loadTournamentFormats() {
   renderFormatButtons();
   applyTabVisibility();
   renderDaysForm();
+  renderMatchFormatsForm();
   renderTimingForm();
 }
 
@@ -284,10 +287,11 @@ formatButtons.forEach((button) => {
     }
 
     // La formule est enregistrée AVANT de vider les poules : si l'enregistrement est
-    // refusé, on s'arrête là sans avoir rien effacé.
+    // refusé, on s'arrête là sans avoir rien effacé. Les formats des matchs reviennent
+    // aux valeurs par défaut de la nouvelle formule (match_formats vidé).
     const { error } = await supabaseClient
       .from("tournament_formats")
-      .upsert({ id: 1, format });
+      .upsert({ id: 1, format, match_formats: null });
 
     if (error) {
       formatMessage.textContent = "Erreur : " + error.message;
@@ -302,9 +306,12 @@ formatButtons.forEach((button) => {
 
     currentFormat = format;
     tournamentSettings.format = format;
+    tournamentSettings.match_formats = null;
+    useMatchFormats(tournamentSettings);
     renderFormatButtons();
     applyTabVisibility();
     renderDaysForm();
+    renderMatchFormatsForm();
     renderTimingForm();
     formatMessage.textContent = "Formule enregistrée.";
     formatMessage.style.color = "var(--color-ocean-dark)";
@@ -361,6 +368,100 @@ async function saveDaysForm() {
 daysModeInputs.forEach((input) => input.addEventListener("change", saveDaysForm));
 daysSaturdaySelect.addEventListener("change", saveDaysForm);
 
+// --- Formats des matchs (onglet Formule) ---
+// Pour chaque type de match (poules, barrages, quarts, demies, finales, + poules et
+// barrages de qualif en formule "12-quali16") : 1 set à 21, 2 sets à 15 ou 2 sets à 21.
+// Stocké dans tournament_formats.match_formats ({ poule: "1x21", ... }), complété par
+// les valeurs par défaut de la formule (voir resolveMatchFormats). Enregistré dès qu'on
+// change un choix. Un type est verrouillé dès qu'un de ses matchs a un score : changer
+// son format rendrait incohérents des matchs déjà joués (gagnant, statut, propagation).
+const matchFormatsSection = document.getElementById("match-formats-section");
+const matchFormatsList = document.getElementById("match-formats-list");
+const matchFormatsMessage = document.getElementById("match-formats-message");
+
+// Types de match (clés de MATCH_TYPES) dont au moins un match a un score, ou null en
+// cas d'erreur de lecture.
+async function fetchScoredMatchTypes() {
+  const { data, error } = await supabaseClient.from("matches").select("phase, sets(id)");
+  if (error) return null;
+  return new Set(data.filter((m) => m.sets && m.sets.length > 0).map((m) => matchTypeOfPhase(m.phase)));
+}
+
+async function renderMatchFormatsForm() {
+  matchFormatsSection.hidden = currentFormat === null;
+  if (currentFormat === null) return;
+
+  const formats = resolveMatchFormats(tournamentSettings);
+  const scoredTypes = (await fetchScoredMatchTypes()) || new Set();
+  matchFormatsList.innerHTML = "";
+
+  matchTypesFor(currentFormat).forEach((type) => {
+    const row = document.createElement("div");
+    row.className = "match-format-row";
+
+    const label = document.createElement("label");
+    label.htmlFor = `match-format-${type.key}`;
+    label.textContent = type.label;
+    row.appendChild(label);
+
+    const select = document.createElement("select");
+    select.id = `match-format-${type.key}`;
+    Object.entries(MATCH_FORMATS).forEach(([key, format]) => {
+      const option = document.createElement("option");
+      option.value = key;
+      option.textContent = format.label;
+      select.appendChild(option);
+    });
+    select.value = formats[type.key];
+    const locked = scoredTypes.has(type.key);
+    select.disabled = locked;
+    select.addEventListener("change", () => saveMatchFormat(type, select.value));
+    row.appendChild(select);
+
+    if (locked) {
+      const lock = document.createElement("span");
+      lock.className = "form-message";
+      lock.textContent = "🔒 scores saisis";
+      row.appendChild(lock);
+    }
+
+    matchFormatsList.appendChild(row);
+  });
+}
+
+async function saveMatchFormat(type, value) {
+  // Re-vérifié au moment d'enregistrer : un score a pu être saisi depuis l'affichage.
+  const scoredTypes = await fetchScoredMatchTypes();
+  if (scoredTypes === null || scoredTypes.has(type.key)) {
+    alert(`Impossible de changer le format « ${type.label} » : des scores ont déjà été saisis pour ce type de match.`);
+    renderMatchFormatsForm();
+    return;
+  }
+
+  const matchFormats = { ...resolveMatchFormats(tournamentSettings), [type.key]: value };
+  const { error } = await supabaseClient
+    .from("tournament_formats")
+    .update({ match_formats: matchFormats })
+    .eq("id", 1);
+
+  if (error) {
+    const missingColumns = /column/i.test(error.message);
+    matchFormatsMessage.textContent =
+      "Erreur : " + error.message + (missingColumns ? " — la requête SQL des formats a-t-elle été lancée dans Supabase ?" : "");
+    matchFormatsMessage.style.color = "var(--color-coral)";
+    renderMatchFormatsForm(); // revient à ce qui est réellement enregistré
+    return;
+  }
+
+  tournamentSettings = { ...tournamentSettings, match_formats: matchFormats };
+  useMatchFormats(tournamentSettings);
+  renderMatchFormatsForm();
+  updateTimingPreview();
+  matchFormatsMessage.textContent = `${type.label} : ${MATCH_FORMATS[value].label}.`;
+  matchFormatsMessage.style.color = "var(--color-ocean-dark)";
+  loadAdminData(); // les lignes de saisie de score changent (1 ou 2 sets)
+}
+
 // --- Horaires (onglet Formule) ---
 // Heure de début de chaque journée + durée d'un match selon son format. Les heures
 // affichées dans "Ordre des matchs" et "Suivi d'équipe" en sont calculées (voir
@@ -400,8 +501,13 @@ function readTimingForm() {
 function updateTimingPreview() {
   const values = readTimingForm();
   timingFields.hidden = !values.show_timing;
-  // En formule "12-quali16", aucun match ne se joue en 2 sets à 21.
-  document.getElementById("timing-2x21-field").hidden = currentFormat === "12-quali16";
+  // Seules les durées des formats réellement utilisés (voir "Formats des matchs").
+  const usedFormats = new Set(
+    matchTypesFor(currentFormat).map((type) => resolveMatchFormats(tournamentSettings)[type.key])
+  );
+  ["1x21", "2x15", "2x21"].forEach((key) => {
+    document.getElementById(`timing-${key}-field`).hidden = !usedFormats.has(key);
+  });
 
   const days = buildSchedules({ ...tournamentSettings, ...values, show_timing: true, format: currentFormat });
   const twoDays = days.length > 1;
@@ -1431,20 +1537,11 @@ function poolRoundRobin(teamIds) {
   return [];
 }
 
-// La propagation des vainqueurs (BRACKET_PROGRESSION) et requiredSetWins sont
-// définis dans js/tournoi-commun.js.
+// La propagation des vainqueurs (BRACKET_PROGRESSION), requiredSetWins et
+// setTargetPoints sont définis dans js/tournoi-commun.js.
 
-// Points à atteindre pour gagner un set donné, selon la phase (règles du tournoi,
-// voir section 8 du GUIDE.md) : poule = 21 ; barrage = 15 (tie-break 11) ;
-// quart/demi/petite finale/finale = 21 (tie-break 15) — SAUF en formule
-// "12-quali16", où tout le Maindraw (hors poules) se joue en 15 (tie-break 11),
-// comme les qualifs (poules brésiliennes et barrages de qualif, toujours 15/11).
-function setTargetPoints(phase, setNumber) {
-  if (phase === "poule") return 21;
-  if (phase === "barrage" || phase.startsWith("qualif_")) return setNumber === 3 ? 11 : 15;
-  if (currentFormat === "12-quali16") return setNumber === 3 ? 11 : 15;
-  return setNumber === 3 ? 15 : 21;
-}
+// Points à atteindre pour chaque set (setTargetPoints) : selon le format réglé pour
+// ce type de match dans l'onglet Formule, voir js/tournoi-commun.js.
 
 // Un set est gagné dès que le vainqueur atteint la cible ET mène par au moins 2 points.
 // Au-delà de la cible (prolongation), le score final ne peut être qu'exactement +2
@@ -1663,8 +1760,8 @@ function collectEnteredSets(setInputs, phase) {
 }
 
 // Une ligne de match, réutilisée pour les matchs de poule et le tableau final — toujours
-// sur une seule ligne. Les matchs de poule ont 1 set ; les autres en ont 2, avec un 3e
-// (tie-break) qui n'apparaît que si les deux premiers sets sont à 1-1.
+// sur une seule ligne. Selon le format réglé pour ce type de match (onglet Formule) :
+// 1 set, ou 2 sets avec un 3e (tie-break) qui n'apparaît que si les deux premiers sont à 1-1.
 // Tant que les deux équipes ne sont pas connues (tour précédent pas encore joué), pas
 // de formulaire de score, et l'équipe manquante est décrite par son croisement
 // ("Vainqueur Barrage 2", "Vainqueur du Barrage 1" pour les barrages de qualif).
@@ -1681,7 +1778,7 @@ function adminSlotPlaceholder(slot, index) {
 function createMatchRow(match, teamsById, options = {}) {
   const { label } = options;
   const bothTeamsKnown = Boolean(match.team1_id && match.team2_id);
-  const isMultiSet = match.phase !== "poule";
+  const isMultiSet = requiredSetWins(match.phase) > 1;
   const setsByNumber = new Map((match.sets || []).map((s) => [s.set_number, s]));
   const setInputs = [];
   const team1Label = match.team1_id ? teamLabel(match.team1_id, teamsById) : adminSlotPlaceholder(match.slot, 0);
@@ -2157,7 +2254,9 @@ function buildTournamentSnapshot() {
       matches: latestBracketMatchesForArchive.filter((match) => match.category === category),
     };
   });
-  return { categories };
+  // Formats de jeu figés avec le tournoi : le Palmarès en a besoin pour savoir qui a
+  // gagné chaque match (1 ou 2 sets gagnants), même si les réglages changent ensuite.
+  return { categories, format: currentFormat, match_formats: resolveMatchFormats(tournamentSettings) };
 }
 
 archiveForm.addEventListener("submit", async (event) => {

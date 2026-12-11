@@ -34,6 +34,7 @@ async function loadPools({ silent = false } = {}) {
       .eq("phase", "poule")
       .eq("category", category)
       .order("id", { ascending: true }),
+    fetchTournamentSettings(), // formats de jeu (1 ou 2 sets gagnants) pour le classement
   ]);
 
   if (category !== currentCategory) return;
@@ -163,8 +164,11 @@ function renderStandingsTable(standings, seedRankByTeamId) {
   table.className = "standings-table";
 
   const thead = document.createElement("thead");
-  thead.innerHTML =
-    "<tr><th>Rang</th><th>Équipe</th><th>V</th><th>D</th><th>Ratio</th><th>Tête de série</th></tr>";
+  // Poules en 2 sets gagnants : colonne "Sets" (ratio de sets, 1er critère de départage).
+  const showSets = requiredSetWins("poule") > 1;
+  thead.innerHTML = `<tr><th>Rang</th><th>Équipe</th><th>V</th><th>D</th>${
+    showSets ? "<th>Sets</th>" : ""
+  }<th>Ratio</th><th>Tête de série</th></tr>`;
   table.appendChild(thead);
 
   const tbody = document.createElement("tbody");
@@ -176,6 +180,7 @@ function renderStandingsTable(standings, seedRankByTeamId) {
       formatTeamNames(s.team),
       s.wins,
       s.losses,
+      ...(showSets ? [formatPointRatio(s.setsFor, s.setsAgainst)] : []),
       formatPointRatio(s.pointsFor, s.pointsAgainst),
       `n°${seedRankByTeamId.get(s.team.id)}`,
     ].forEach((value) => {
@@ -255,7 +260,7 @@ function renderPools(pools, teams, matches) {
 function renderMatchRow(match, teamsById) {
   const team1 = teamsById.get(match.team1_id);
   const team2 = teamsById.get(match.team2_id);
-  const existingSet = match.sets && match.sets[0];
+  const sets = match.sets || [];
 
   const row = document.createElement("div");
   row.className = match.status === "termine" ? "match-row match-row-done" : "match-row";
@@ -265,10 +270,11 @@ function renderMatchRow(match, teamsById) {
   team1Span.textContent = formatTeamShort(team1);
   row.appendChild(team1Span);
 
-  if (existingSet) {
+  if (sets.length > 0) {
     const score = document.createElement("span");
     score.className = "match-score";
-    score.textContent = `${existingSet.score_team1} - ${existingSet.score_team2}`;
+    score.textContent =
+      sets.length === 1 ? `${sets[0].score_team1} - ${sets[0].score_team2}` : formatSetsScore(sets);
     row.appendChild(score);
   } else {
     const badge = document.createElement("span");

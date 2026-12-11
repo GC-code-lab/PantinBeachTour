@@ -56,10 +56,88 @@ function defaultSeedOrder(teams) {
 
 // --- Matchs et scores ---
 
-// Nombre de sets gagnants pour remporter un match : 1 set pour une poule du
-// Maindraw, 2 sets pour tout le reste (qualifs comprises).
+// --- Formats de jeu (réglables par type de match, onglet Formule) ---
+
+// Les 3 formats possibles. `tieBreak` = points du 3e set, joué seulement à 1 set partout.
+const MATCH_FORMATS = {
+  "1x21": { label: "1 set à 21", setsToWin: 1, points: 21, tieBreak: null },
+  "2x15": { label: "2 sets à 15", setsToWin: 2, points: 15, tieBreak: 11 },
+  "2x21": { label: "2 sets à 21", setsToWin: 2, points: 21, tieBreak: 15 },
+};
+
+// Les types de match réglables, et les phases (colonne matches.phase) de chacun.
+// `qualifOnly` : n'existe qu'en formule "12-quali16".
+const MATCH_TYPES = [
+  { key: "poule", label: "Matchs de poule", phases: ["poule"] },
+  { key: "barrage", label: "Barrages", phases: ["barrage"] },
+  { key: "quart", label: "Quarts", phases: ["quart"] },
+  { key: "demi", label: "Demies", phases: ["demi"] },
+  { key: "finales", label: "Finale et petite finale", phases: ["finale", "petite_finale"] },
+  { key: "qualif_poule", label: "Poules de qualif", phases: ["qualif_poule"], qualifOnly: true },
+  { key: "qualif_barrage", label: "Barrages de qualif", phases: ["qualif_barrage1", "qualif_barrage2"], qualifOnly: true },
+];
+
+function matchTypeOfPhase(phase) {
+  const type = MATCH_TYPES.find((t) => t.phases.includes(phase));
+  return type ? type.key : null;
+}
+
+// Types de match qui existent dans une formule.
+function matchTypesFor(format) {
+  return MATCH_TYPES.filter((type) => !type.qualifOnly || format === "12-quali16");
+}
+
+// Formats par défaut (les règles d'avant le réglage par type) : poules en 1 set à 21,
+// barrages et qualifs en 2 sets à 15, quarts/demies/finales en 2 sets à 21 — sauf en
+// formule "12-quali16", où tout le tableau final se joue en 2 sets à 15.
+function defaultMatchFormats(format) {
+  const bracket = format === "12-quali16" ? "2x15" : "2x21";
+  return {
+    poule: "1x21",
+    barrage: "2x15",
+    quart: bracket,
+    demi: bracket,
+    finales: bracket,
+    qualif_poule: "2x15",
+    qualif_barrage: "2x15",
+  };
+}
+
+// Format de chaque type de match d'après les réglages (tournament_formats.match_formats,
+// { poule: "2x15", ... }), complétés par les valeurs par défaut de la formule.
+function resolveMatchFormats(settings) {
+  const resolved = defaultMatchFormats(settings ? settings.format : null);
+  const saved = (settings && settings.match_formats) || {};
+  Object.keys(resolved).forEach((key) => {
+    if (MATCH_FORMATS[saved[key]]) resolved[key] = saved[key];
+  });
+  return resolved;
+}
+
+// Formats du tournoi affiché, utilisés par matchResult et tout ce qui en dépend.
+// Mis à jour par fetchTournamentSettings (chaque page charge les réglages avant de
+// calculer un résultat), et par le Palmarès pour un tournoi archivé.
+let activeMatchFormats = resolveMatchFormats(null);
+
+function useMatchFormats(settings) {
+  activeMatchFormats = resolveMatchFormats(settings);
+}
+
+// Format de jeu d'une phase ({ label, setsToWin, points, tieBreak }).
+function matchFormatOf(phase) {
+  const type = matchTypeOfPhase(phase);
+  return MATCH_FORMATS[(type && activeMatchFormats[type]) || "2x21"];
+}
+
+// Nombre de sets gagnants pour remporter un match de cette phase.
 function requiredSetWins(phase) {
-  return phase === "poule" ? 1 : 2;
+  return matchFormatOf(phase).setsToWin;
+}
+
+// Points à atteindre pour gagner le set `setNumber` (3 = tie-break).
+function setTargetPoints(phase, setNumber) {
+  const format = matchFormatOf(phase);
+  return setNumber === 3 && format.tieBreak ? format.tieBreak : format.points;
 }
 
 // { winnerId, loserId } si le match est tranché, sinon null.
@@ -377,15 +455,16 @@ const TIMING_DEFAULTS = {
   saturday_category: "Femmes",
 };
 
-// Format de jeu d'une ligne de planning : "1x21" (poule du Maindraw), "2x15" (qualifs,
-// barrages, et tout le tableau en formule "12-quali16"), "2x21" (quarts/demies/finales
-// des formules "12" et "16"). Mêmes règles que la validation des scores (js/gestion.js).
-function scheduleRowMatchFormat(row, format) {
-  if (row.kind === "poolMatch" || row.kind === "poolRound") return "1x21";
-  if (row.kind === "qualifRound") return "2x15";
-  const slot = row.slots[0];
-  if (slot.startsWith("qb") || slot.startsWith("barrage-")) return "2x15";
-  return format === "12-quali16" ? "2x15" : "2x21";
+// Durée (en minutes) d'une ligne de planning, d'après le format de jeu de ses matchs
+// (réglé par type de match, voir resolveMatchFormats) et la durée de ce format. Si
+// les matchs d'une ligne n'ont pas le même format, la ligne dure autant que le plus long.
+function scheduleRowDuration(row, settings) {
+  const formats = resolveMatchFormats(settings);
+  let types;
+  if (row.kind === "poolMatch" || row.kind === "poolRound") types = ["poule"];
+  else if (row.kind === "qualifRound") types = ["qualif_poule"];
+  else types = row.slots.map((slot) => (slot.startsWith("qb") ? "qualif_barrage" : matchTypeOfPhase(MAINDRAW_BRACKET_PHASES[slot])));
+  return Math.max(0, ...types.map((type) => Number(settings[`duration_${formats[type]}`]) || 0));
 }
 
 function parseClock(value) {
@@ -407,7 +486,7 @@ function computeScheduleTimes(rows, startClock, settings) {
   let cursor = parseClock(startClock);
   const timed = rows.map((row, order) => {
     const time = settings.show_timing ? formatClock(cursor) : null;
-    cursor += Number(settings[`duration_${scheduleRowMatchFormat(row, settings.format)}`]) || 0;
+    cursor += scheduleRowDuration(row, settings);
     return { ...row, order, time };
   });
   timed.endTime = formatClock(cursor);
@@ -470,14 +549,16 @@ function scheduleDayFor(days, category, slot) {
   return days.find((d) => d.source === source && d.categories.includes(category)) || null;
 }
 
-// La ligne de tournament_formats (formule + réglages d'horaires), complétée par les
-// valeurs par défaut pour tout ce qui n'est pas renseigné.
+// La ligne de tournament_formats (formule + réglages d'horaires + formats de jeu),
+// complétée par les valeurs par défaut pour tout ce qui n'est pas renseigné. Active
+// au passage les formats de jeu (useMatchFormats) pour matchResult.
 async function fetchTournamentSettings() {
   const { data } = await supabaseClient.from("tournament_formats").select("*").maybeSingle();
-  const settings = { ...TIMING_DEFAULTS, format: null };
+  const settings = { ...TIMING_DEFAULTS, format: null, match_formats: null };
   Object.entries(data || {}).forEach(([key, value]) => {
     if (value !== null && value !== undefined) settings[key] = value;
   });
+  useMatchFormats(settings);
   return settings;
 }
 
@@ -494,35 +575,61 @@ function compareByPointRatio(aFor, aAgainst, bFor, bAgainst) {
 // victoires entre plusieurs équipes (2 à égalité, ou "triangulaire" à 3 dans une
 // poule de 4), départage : 1) ratio de points UNIQUEMENT sur les matchs joués entre
 // les équipes à égalité, 2) ratio de points face aux équipes HORS du groupe,
-// 3) rang de tête de série. Utilisé à l'identique pour l'affichage public et pour
-// générer le tableau final côté admin — les deux classements concordent toujours.
+// 3) rang de tête de série. Si les poules se jouent en 2 sets gagnants, le ratio de
+// sets passe avant le ratio de points, à chaque étape (internes, puis hors groupe).
+// Utilisé à l'identique pour l'affichage public et pour générer le tableau final
+// côté admin — les deux classements concordent toujours.
 //
-// Retourne une ligne par équipe : { team, wins, losses, pointsFor, pointsAgainst }.
-// pointsFor/pointsAgainst = ce qui sert au départage (matchs internes au groupe
-// d'égalité), ou tous les matchs de poule pour une équipe seule à son nombre de victoires.
+// Seuls les matchs tranchés comptent (un match en 2 sets avec un seul set saisi
+// n'est pas encore pris en compte). Les points de tous les sets s'additionnent.
+//
+// Retourne une ligne par équipe : { team, wins, losses, pointsFor, pointsAgainst,
+// setsFor, setsAgainst }. Points/sets = ce qui sert au départage (matchs internes au
+// groupe d'égalité), ou tous les matchs de poule pour une équipe seule à son nombre
+// de victoires.
 function computePoolStandings(pool, teamsInPool, poolMatches, seedRankByTeamId) {
-  const teamsInPoolMatches = poolMatches.filter((match) => match.pool_id === pool.id);
+  const teamsInPoolMatches = poolMatches.filter((match) => match.pool_id === pool.id && matchResult(match));
+  const useSetRatio = requiredSetWins("poule") > 1;
   const stats = new Map(
     teamsInPool.map((team) => [
       team.id,
-      { team, wins: 0, losses: 0, pointsFor: 0, pointsAgainst: 0, externalFor: 0, externalAgainst: 0 },
+      {
+        team,
+        wins: 0,
+        losses: 0,
+        pointsFor: 0,
+        pointsAgainst: 0,
+        setsFor: 0,
+        setsAgainst: 0,
+        externalFor: 0,
+        externalAgainst: 0,
+        externalSetsFor: 0,
+        externalSetsAgainst: 0,
+      },
     ])
   );
 
   teamsInPoolMatches.forEach((match) => {
-    const set = match.sets && match.sets[0];
     const stats1 = stats.get(match.team1_id);
     const stats2 = stats.get(match.team2_id);
-    if (!set || !stats1 || !stats2) return;
-
-    if (set.score_team1 > set.score_team2) {
-      stats1.wins += 1;
-      stats2.losses += 1;
-    } else {
-      stats2.wins += 1;
-      stats1.losses += 1;
-    }
+    if (!stats1 || !stats2) return;
+    const winner = matchResult(match).winnerId === match.team1_id ? stats1 : stats2;
+    const loser = winner === stats1 ? stats2 : stats1;
+    winner.wins += 1;
+    loser.losses += 1;
   });
+
+  // Totaux d'un match vus par l'équipe 1 : points et sets marqués/encaissés.
+  function matchTotals(match) {
+    const totals = { for1: 0, for2: 0, sets1: 0, sets2: 0 };
+    (match.sets || []).forEach((set) => {
+      totals.for1 += set.score_team1;
+      totals.for2 += set.score_team2;
+      if (set.score_team1 > set.score_team2) totals.sets1 += 1;
+      else if (set.score_team2 > set.score_team1) totals.sets2 += 1;
+    });
+    return totals;
+  }
 
   const groupsByWins = new Map();
   stats.forEach((s) => {
@@ -539,39 +646,37 @@ function computePoolStandings(pool, teamsInPool, poolMatches, seedRankByTeamId) 
       const isSolo = group.length === 1;
 
       teamsInPoolMatches.forEach((match) => {
-        const set = match.sets && match.sets[0];
-        if (!set) return;
+        const t = matchTotals(match);
         const inGroup1 = groupIds.has(match.team1_id);
         const inGroup2 = groupIds.has(match.team2_id);
         // Équipe seule : pas de départage, on compte tous ses matchs pour l'affichage.
         const internal = (inGroup1 && inGroup2) || isSolo;
-        if (inGroup1) {
-          const s = stats.get(match.team1_id);
+        const add = (s, pointsFor, pointsAgainst, setsFor, setsAgainst) => {
           if (internal) {
-            s.pointsFor += set.score_team1;
-            s.pointsAgainst += set.score_team2;
+            s.pointsFor += pointsFor;
+            s.pointsAgainst += pointsAgainst;
+            s.setsFor += setsFor;
+            s.setsAgainst += setsAgainst;
           } else {
-            s.externalFor += set.score_team1;
-            s.externalAgainst += set.score_team2;
+            s.externalFor += pointsFor;
+            s.externalAgainst += pointsAgainst;
+            s.externalSetsFor += setsFor;
+            s.externalSetsAgainst += setsAgainst;
           }
-        }
-        if (inGroup2) {
-          const s = stats.get(match.team2_id);
-          if (internal) {
-            s.pointsFor += set.score_team2;
-            s.pointsAgainst += set.score_team1;
-          } else {
-            s.externalFor += set.score_team2;
-            s.externalAgainst += set.score_team1;
-          }
-        }
+        };
+        if (inGroup1) add(stats.get(match.team1_id), t.for1, t.for2, t.sets1, t.sets2);
+        if (inGroup2) add(stats.get(match.team2_id), t.for2, t.for1, t.sets2, t.sets1);
       });
 
       const sortedGroup = group.slice().sort((a, b) => {
-        const ratioCmp = compareByPointRatio(a.pointsFor, a.pointsAgainst, b.pointsFor, b.pointsAgainst);
-        if (ratioCmp !== 0) return ratioCmp;
-        const extCmp = compareByPointRatio(a.externalFor, a.externalAgainst, b.externalFor, b.externalAgainst);
-        if (extCmp !== 0) return extCmp;
+        const comparisons = [
+          useSetRatio ? compareByPointRatio(a.setsFor, a.setsAgainst, b.setsFor, b.setsAgainst) : 0,
+          compareByPointRatio(a.pointsFor, a.pointsAgainst, b.pointsFor, b.pointsAgainst),
+          useSetRatio ? compareByPointRatio(a.externalSetsFor, a.externalSetsAgainst, b.externalSetsFor, b.externalSetsAgainst) : 0,
+          compareByPointRatio(a.externalFor, a.externalAgainst, b.externalFor, b.externalAgainst),
+        ];
+        const decisive = comparisons.find((cmp) => cmp !== 0);
+        if (decisive) return decisive;
         return seedRankByTeamId.get(a.team.id) - seedRankByTeamId.get(b.team.id);
       });
       ranked.push(...sortedGroup);
@@ -645,8 +750,7 @@ function createNote(text) {
 
 // Format du tournoi actif ("12", "16", "12-quali16"), ou null si pas encore choisi.
 async function fetchTournamentFormat() {
-  const { data } = await supabaseClient.from("tournament_formats").select("format").maybeSingle();
-  return data ? data.format : null;
+  return (await fetchTournamentSettings()).format;
 }
 
 // Remplace le contenu de `container` par ce que dessine `render()`, en gardant la

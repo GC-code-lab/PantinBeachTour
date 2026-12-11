@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gestion du tournoi — Sand System Tournament</title>
-  <link rel="stylesheet" href="css/style.css?v=71">
+  <link rel="stylesheet" href="css/style.css?v=72">
 </head>
 <body>
   <header class="site-header">
@@ -61,6 +61,13 @@
           </div>
           <p id="days-message" class="form-message"></p>
         </div>
+
+        <div id="match-formats-section" class="form days-section" hidden>
+          <h3>Formats des matchs</h3>
+          <p class="form-message">Tie-break à 11 pour 2 sets à 15, à 15 pour 2 sets à 21. Un type de match est verrouillé dès qu'un de ses matchs a un score.</p>
+          <div id="match-formats-list" class="match-formats-list"></div>
+          <p id="match-formats-message" class="form-message"></p>
+        </div>
       </section>
 
       <section id="timing-section" hidden>
@@ -85,11 +92,11 @@
             </div>
 
             <div class="timing-grid">
-              <div>
+              <div id="timing-1x21-field">
                 <label for="timing-1x21">1 set à 21 (min)</label>
                 <input type="number" id="timing-1x21" min="5" max="240" step="5" required>
               </div>
-              <div>
+              <div id="timing-2x15-field">
                 <label for="timing-2x15">2 sets à 15 (min)</label>
                 <input type="number" id="timing-2x15" min="5" max="240" step="5" required>
               </div>
@@ -336,8 +343,8 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js"></script>
   <script src="js/supabaseClient.js?v=1"></script>
-  <script src="js/tournoi-commun.js?v=5"></script>
+  <script src="js/tournoi-commun.js?v=6"></script>
   <script src="js/nav.js?v=6"></script>
-  <script src="js/gestion.js?v=76"></script>
+  <script src="js/gestion.js?v=77"></script>
 </body>
 </html>

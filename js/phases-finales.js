@@ -24,6 +24,7 @@ async function loadBracket({ silent = false } = {}) {
       .select("*, sets(*)")
       .eq("category", category)
       .in("phase", PHASES_MAINDRAW_BRACKET),
+    fetchTournamentSettings(), // formats de jeu : qui a gagné un match (podium)
   ]);
 
   if (category !== currentBracketCategory) return;

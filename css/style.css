@@ -371,6 +371,28 @@ section {
   width: auto;
 }
 
+/* Formats des matchs (onglet Formule) : une ligne par type de match. */
+.match-formats-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.match-format-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+
+.match-format-row label {
+  min-width: 11rem;
+}
+
+.match-format-row select {
+  width: auto;
+}
+
 .category-toggle {
   display: flex;
   gap: 0.5rem;
