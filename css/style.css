@@ -393,6 +393,26 @@ section {
   width: auto;
 }
 
+/* Voyant vert "enregistré" (onglet Formule), qui s'efface tout seul. */
+.saved-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--color-success);
+  animation: saved-dot-fade 2.5s ease-in forwards;
+}
+
+@keyframes saved-dot-fade {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 .category-toggle {
   display: flex;
   gap: 0.5rem;

@@ -313,11 +313,23 @@ formatButtons.forEach((button) => {
     renderDaysForm();
     renderMatchFormatsForm();
     renderTimingForm();
-    formatMessage.textContent = "Formule enregistrée.";
-    formatMessage.style.color = "var(--color-ocean-dark)";
+    flashSaved(formatMessage);
     loadAdminData();
   });
 });
+
+// Petit voyant vert "enregistré" (onglet Formule) : ajouté au bout de `container`,
+// il s'efface tout seul après quelques secondes (animation CSS .saved-dot). Dans un
+// paragraphe de message, il remplace l'éventuel message d'erreur précédent.
+function flashSaved(container) {
+  if (container.classList.contains("form-message")) container.textContent = "";
+  container.querySelectorAll(".saved-dot").forEach((dot) => dot.remove());
+  const dot = document.createElement("span");
+  dot.className = "saved-dot";
+  dot.title = "Enregistré";
+  dot.addEventListener("animationend", () => dot.remove());
+  container.appendChild(dot);
+}
 
 // --- Jours (onglet Formule) ---
 // Formules "12" et "16" : Hommes et Femmes le même jour (2 terrains chacun), ou une
@@ -361,8 +373,7 @@ async function saveDaysForm() {
   tournamentSettings = { ...tournamentSettings, ...values };
   renderDaysForm();
   updateTimingPreview();
-  daysMessage.textContent = "Jours enregistrés.";
-  daysMessage.style.color = "var(--color-ocean-dark)";
+  flashSaved(daysMessage);
 }
 
 daysModeInputs.forEach((input) => input.addEventListener("change", saveDaysForm));
@@ -421,7 +432,8 @@ async function renderMatchFormatsForm() {
     if (locked) {
       const lock = document.createElement("span");
       lock.className = "form-message";
-      lock.textContent = "🔒 scores saisis";
+      lock.textContent = "🔒";
+      lock.title = "Des scores ont été saisis : format verrouillé";
       row.appendChild(lock);
     }
 
@@ -455,10 +467,10 @@ async function saveMatchFormat(type, value) {
 
   tournamentSettings = { ...tournamentSettings, match_formats: matchFormats };
   useMatchFormats(tournamentSettings);
-  renderMatchFormatsForm();
+  await renderMatchFormatsForm();
   updateTimingPreview();
-  matchFormatsMessage.textContent = `${type.label} : ${MATCH_FORMATS[value].label}.`;
-  matchFormatsMessage.style.color = "var(--color-ocean-dark)";
+  matchFormatsMessage.textContent = "";
+  flashSaved(document.getElementById(`match-format-${type.key}`).parentElement);
   loadAdminData(); // les lignes de saisie de score changent (1 ou 2 sets)
 }
 
@@ -557,8 +569,7 @@ timingForm.addEventListener("submit", async (event) => {
   }
 
   tournamentSettings = { ...tournamentSettings, ...values };
-  timingMessage.textContent = "Horaires enregistrés.";
-  timingMessage.style.color = "var(--color-ocean-dark)";
+  flashSaved(timingMessage);
 });
 
 const accountsList = document.getElementById("accounts-list");
