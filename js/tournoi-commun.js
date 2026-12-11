@@ -445,7 +445,7 @@ function scheduleCell(row, terrainIndex) {
 // colonnes n'existent pas encore en base). `split_days` : en formule "12" ou "16",
 // chaque catégorie joue sa journée (sur les 4 terrains), `saturday_category` le samedi.
 const TIMING_DEFAULTS = {
-  show_timing: true,
+  show_timing: false,
   saturday_start: "09:00",
   sunday_start: "09:00",
   duration_1x21: 30,

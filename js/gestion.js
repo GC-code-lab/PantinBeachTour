@@ -496,12 +496,12 @@ unlaunchButton.addEventListener("click", async () => {
 // --- Horaires (onglet Formule) ---
 // Heure de début de chaque journée + durée d'un match selon son format. Les heures
 // affichées dans "Ordre des matchs" et "Suivi d'équipe" en sont calculées (voir
-// buildSchedules dans js/tournoi-commun.js). Case décochée : ordre de passage seul.
+// buildSchedules dans js/tournoi-commun.js). Case décochée (par défaut) : bloc replié,
+// ordre de passage seul sur le site. Enregistré dès qu'un champ change, sans bouton.
 const timingSection = document.getElementById("timing-section");
-const timingForm = document.getElementById("timing-form");
 const timingFields = document.getElementById("timing-fields");
 const timingMessage = document.getElementById("timing-message");
-const timingSummary = document.getElementById("timing-summary");
+const timingTimeline = document.getElementById("timing-timeline");
 const timingInputs = {
   show_timing: document.getElementById("timing-show"),
   saturday_start: document.getElementById("timing-saturday"),
@@ -528,7 +528,49 @@ function readTimingForm() {
   };
 }
 
-// Champs utiles selon la formule + fin de journée prévue, recalculée à chaque frappe.
+// Mini-frise : une barre par journée, de l'heure de début à l'heure de fin prévue,
+// sur une échelle commune (au moins 8h → 20h).
+function renderTimingTimeline(days) {
+  timingTimeline.innerHTML = "";
+  const spans = days.map((day) => {
+    const start = parseClock(day.key === "saturday" ? timingInputs.saturday_start.value : timingInputs.sunday_start.value);
+    const end = start + day.rows.reduce((total, row) => total + scheduleRowDuration(row, { ...tournamentSettings, ...readTimingForm() }), 0);
+    return { day, start, end };
+  });
+  const scaleStart = Math.min(8 * 60, ...spans.map((s) => Math.floor(s.start / 60) * 60));
+  const scaleEnd = Math.max(20 * 60, ...spans.map((s) => Math.ceil(s.end / 60) * 60));
+  const percent = (minutes) => ((minutes - scaleStart) / (scaleEnd - scaleStart)) * 100;
+
+  spans.forEach(({ day, start, end }) => {
+    const line = document.createElement("div");
+    line.className = "timeline-line";
+
+    if (days.length > 1) {
+      const label = document.createElement("span");
+      label.className = "timeline-day";
+      label.textContent = day.categories.length === 1 ? `${day.dayName} · ${day.categories[0]}` : day.dayName;
+      line.appendChild(label);
+    }
+
+    const track = document.createElement("div");
+    track.className = "timeline-track";
+    const bar = document.createElement("div");
+    bar.className = "timeline-bar";
+    bar.style.left = `${percent(start)}%`;
+    bar.style.width = `${percent(end) - percent(start)}%`;
+    track.appendChild(bar);
+    line.appendChild(track);
+
+    const range = document.createElement("span");
+    range.className = "timeline-range";
+    range.textContent = `${formatClock(start)} → ${formatClock(end)}`;
+    line.appendChild(range);
+
+    timingTimeline.appendChild(line);
+  });
+}
+
+// Champs utiles selon la formule et les formats + frise, recalculés à chaque frappe.
 function updateTimingPreview() {
   const values = readTimingForm();
   timingFields.hidden = !values.show_timing;
@@ -541,22 +583,14 @@ function updateTimingPreview() {
   });
 
   const days = buildSchedules({ ...tournamentSettings, ...values, show_timing: true, format: currentFormat });
-  const twoDays = days.length > 1;
-  // Libellé d'une journée : "samedi", ou "samedi (Femmes)" si une seule catégorie y joue.
-  const dayLabel = (day) => {
-    const name = day.dayName.toLowerCase();
-    return day.categories.length === 1 ? `${name} (${day.categories[0]})` : name;
-  };
+  const dayLabel = (day) => (day.categories.length === 1 ? `${day.dayName} · ${day.categories[0]}` : day.dayName);
   const saturday = days.find((day) => day.key === "saturday");
   const sunday = days.find((day) => day.key === "sunday");
   document.getElementById("timing-saturday-field").hidden = !saturday;
-  if (saturday) document.getElementById("timing-saturday-label").textContent = `Début ${dayLabel(saturday)}`;
-  document.getElementById("timing-sunday-label").textContent = twoDays
-    ? `Début ${dayLabel(sunday)}`
-    : "Début du tournoi";
+  if (saturday) document.getElementById("timing-saturday-label").textContent = dayLabel(saturday);
+  document.getElementById("timing-sunday-label").textContent = days.length > 1 ? dayLabel(sunday) : "Début";
 
-  const parts = days.map((day) => `${twoDays ? `${dayLabel(day)} ` : ""}vers ${day.rows.endTime}`);
-  timingSummary.textContent = `Fin prévue : ${parts.join(" · ")}.`;
+  renderTimingTimeline(days);
 }
 
 function renderTimingForm() {
@@ -571,11 +605,16 @@ function renderTimingForm() {
   updateTimingPreview();
 }
 
-Object.values(timingInputs).forEach((input) => input.addEventListener("input", updateTimingPreview));
-
-timingForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
+async function saveTimingForm() {
   const values = readTimingForm();
+  const durationsValid = ["duration_1x21", "duration_2x15", "duration_2x21"].every(
+    (key) => Number.isInteger(values[key]) && values[key] >= 5 && values[key] <= 240
+  );
+  if (!values.saturday_start || !values.sunday_start || !durationsValid) {
+    timingMessage.textContent = "Heure ou durée invalide.";
+    timingMessage.style.color = "var(--color-coral)";
+    return;
+  }
 
   const { error } = await supabaseClient.from("tournament_formats").update(values).eq("id", 1);
 
@@ -589,6 +628,11 @@ timingForm.addEventListener("submit", async (event) => {
 
   tournamentSettings = { ...tournamentSettings, ...values };
   timingMessage.textContent = "";
+}
+
+Object.values(timingInputs).forEach((input) => {
+  input.addEventListener("input", updateTimingPreview);
+  input.addEventListener("change", saveTimingForm);
 });
 
 const accountsList = document.getElementById("accounts-list");
