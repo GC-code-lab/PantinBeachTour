@@ -141,7 +141,7 @@ function renderCourtCards(container, day, { findPoolMatch, findSlotMatch, teamsB
 
     const rows = [];
     day.rows.forEach((scheduleRow) => {
-      const cell = scheduleCell(scheduleRow, court.terrainIndex);
+      const cell = scheduleCell(scheduleRow, court.terrainIndex, day.poolOrders[court.category]);
       if (!cell) return; // terrain libre sur cette ligne (ex: demies sur 4 terrains)
       if (cell.poolLabel) {
         // Match de poule : n'apparaît qu'une fois les poules tirées.

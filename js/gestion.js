@@ -27,6 +27,8 @@ tabButtons.forEach((button) => {
     tabPanels.forEach((panel) => (panel.hidden = true));
     button.classList.add("active");
     document.getElementById(button.dataset.tab).hidden = false;
+    // Les horaires ont pu changer dans l'onglet Formule : heures de début à jour.
+    if (button.dataset.tab === "tab-poules") renderPoolOrder();
   });
 });
 
@@ -291,7 +293,7 @@ formatButtons.forEach((button) => {
     // aux valeurs par défaut de la nouvelle formule (match_formats vidé).
     const { error } = await supabaseClient
       .from("tournament_formats")
-      .upsert({ id: 1, format, match_formats: null });
+      .upsert({ id: 1, format, match_formats: null, pool_order: null });
 
     if (error) {
       formatMessage.textContent = "Erreur : " + error.message;
@@ -307,6 +309,7 @@ formatButtons.forEach((button) => {
     currentFormat = format;
     tournamentSettings.format = format;
     tournamentSettings.match_formats = null;
+    tournamentSettings.pool_order = null;
     useMatchFormats(tournamentSettings);
     renderFormatButtons();
     applyTabVisibility();
@@ -1143,6 +1146,7 @@ async function loadAdminData() {
   seedTeams = defaultSeedOrder(categoryTeams);
   renderSeedingList();
   renderGenerateControls(categoryTeams.length);
+  renderPoolOrder();
   renderQualifSection(categoryTeams, categoryQualifMatches);
   renderMatchesTab(categoryPools, categoryTeams, categoryMatches);
   renderBracketTab(categoryPools, categoryTeams, categoryMatches, categoryBracketMatches);
@@ -1520,6 +1524,90 @@ async function createMaindrawPoolsAndMatches(teamsInOrder, category) {
       alert("Erreur lors de la génération des matchs de poule : " + matchesError.message);
     }
   }
+}
+
+// --- Ordre de passage des poules (onglet "Têtes de série & Poules", admin) ---
+// Par catégorie : quelle poule joue en premier (ex: Poule D d'abord, pour une équipe
+// qui ne peut pas être là tôt). Stocké dans tournament_formats.pool_order, utilisé par
+// "Ordre des matchs" et "Suivi d'équipe" (voir poolOrderFor dans js/tournoi-commun.js).
+// Modifiable à tout moment, même tournoi lancé : ça ne change que les horaires.
+// Heure de début de chaque poule affichée à côté si les horaires sont activés.
+const poolOrderSection = document.getElementById("pool-order-section");
+const poolOrderList = document.getElementById("pool-order-list");
+const poolOrderMessage = document.getElementById("pool-order-message");
+
+// Heure du 1er match de chaque poule ("Poule B" -> "9h00") pour la catégorie.
+function poolStartTimes(settings, category) {
+  const times = new Map();
+  const day = buildSchedules({ ...settings, show_timing: true }).find(
+    (d) => d.source === "maindraw" && d.categories.includes(category)
+  );
+  if (!day) return times;
+  const courts = day.courts.filter((court) => court.category === category);
+  day.rows.forEach((row) => {
+    courts.forEach((court) => {
+      const cell = scheduleCell(row, court.terrainIndex, day.poolOrders[category]);
+      if (cell && cell.poolLabel && !times.has(cell.poolLabel)) times.set(cell.poolLabel, row.time);
+    });
+  });
+  return times;
+}
+
+function renderPoolOrder() {
+  const settings = { ...tournamentSettings, format: currentFormat };
+  poolOrderSection.hidden = currentFormat === null || !poolOrderAdjustable(settings);
+  if (poolOrderSection.hidden) return;
+
+  const category = currentCategory;
+  const order = poolOrderFor(settings, category);
+  const times = settings.show_timing ? poolStartTimes(settings, category) : new Map();
+  poolOrderList.innerHTML = "";
+
+  order.forEach((letter, index) => {
+    const item = document.createElement("li");
+    item.className = "seed-item pool-order-item";
+
+    const label = document.createElement("span");
+    const time = times.get(`Poule ${letter}`);
+    label.textContent = time ? `Poule ${letter} · ${time}` : `Poule ${letter}`;
+    item.appendChild(label);
+
+    const controls = document.createElement("div");
+    controls.className = "seed-controls";
+    [
+      ["▲", index - 1],
+      ["▼", index + 1],
+    ].forEach(([symbol, target]) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "seed-move-button";
+      button.textContent = symbol;
+      button.disabled = target < 0 || target >= order.length;
+      button.addEventListener("click", () => movePool(category, order, index, target));
+      controls.appendChild(button);
+    });
+    item.appendChild(controls);
+
+    poolOrderList.appendChild(item);
+  });
+}
+
+async function movePool(category, order, from, to) {
+  const newOrder = order.slice();
+  [newOrder[from], newOrder[to]] = [newOrder[to], newOrder[from]];
+  const poolOrder = { ...(tournamentSettings.pool_order || {}), [category]: newOrder };
+
+  const { error } = await supabaseClient.from("tournament_formats").update({ pool_order: poolOrder }).eq("id", 1);
+  if (error) {
+    const missingColumns = /column/i.test(error.message);
+    poolOrderMessage.textContent =
+      "Erreur : " + error.message + (missingColumns ? " — la requête SQL de l'ordre des poules a-t-elle été lancée dans Supabase ?" : "");
+    poolOrderMessage.style.color = "var(--color-coral)";
+    return;
+  }
+  poolOrderMessage.textContent = "";
+  tournamentSettings = { ...tournamentSettings, pool_order: poolOrder };
+  renderPoolOrder();
 }
 
 async function generatePools(teamCount) {

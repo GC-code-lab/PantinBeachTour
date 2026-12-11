@@ -157,7 +157,7 @@ async function loadTeamTimeline(team, { silent = false } = {}) {
     const courts = day.courts.filter((court) => court.category === team.category);
     day.rows.forEach((row) => {
       courts.forEach((court) => {
-        const cell = scheduleCell(row, court.terrainIndex);
+        const cell = scheduleCell(row, court.terrainIndex, day.poolOrders[court.category]);
         if (!cell) return;
         const key = cell.poolLabel ? `pool:${cell.poolLabel}:${cell.matchIndex}` : `slot:${cell.slot}`;
         scheduleIndex.set(key, { time: row.time, order: row.order, dayIndex, dayName: day.dayName, terrain: court.terrain });

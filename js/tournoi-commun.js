@@ -374,6 +374,30 @@ const BRACKET_SCHEDULE_ROWS_4_COURTS = [
   { kind: "slots", slots: ["finale", "petite-finale"] },
 ];
 
+// --- Ordre de passage des poules du Maindraw ---
+// Réglable par catégorie (onglet "Têtes de série & Poules"), pour qu'une équipe qui ne
+// peut pas être là tôt joue plus tard : tournament_formats.pool_order =
+// { Hommes: ["D", "A", "B", "C"], Femmes: [...] }. Les lignes de planning ne citent pas
+// de poule mais une POSITION dans cet ordre (0 = la 1re poule à jouer) ; scheduleCell
+// la traduit en poule avec l'ordre de la catégorie du terrain.
+// Par défaut : A, B, C, D en poules de 4 ; B, C, A, D en poules de 3 (B+C ensemble,
+// puis A+D).
+function defaultPoolOrder(format) {
+  return format === "16" ? ["A", "B", "C", "D"] : ["B", "C", "A", "D"];
+}
+
+function poolOrderFor(settings, category) {
+  const saved = settings && settings.pool_order && settings.pool_order[category];
+  const valid = Array.isArray(saved) && saved.length === 4 && POOL_LETTERS.every((letter) => saved.includes(letter));
+  return valid ? saved : defaultPoolOrder(settings ? settings.format : null);
+}
+
+// L'ordre ne change rien quand les 4 poules jouent en même temps (poules de 3 sur
+// 4 terrains, en mode "un jour par catégorie").
+function poolOrderAdjustable(settings) {
+  return settings.format === "16" || !isSplitDays(settings);
+}
+
 // Main-draw d'une catégorie, sur `courtCount` terrains (2 ou 4).
 // Sur 2 terrains — poules de 3 (formules "12" et "12-quali16") : 1 seul match par
 // poule et par tour, donc 2 poules différentes en parallèle (B+C, puis A+D). Poules de
@@ -382,15 +406,18 @@ const BRACKET_SCHEDULE_ROWS_4_COURTS = [
 // et quarts 1+2 alimentent la demi 1, 3+4 la demi 2).
 // Sur 4 terrains — poules de 3 : les 4 poules en même temps. Poules de 4 : A+B puis
 // C+D à chaque tour. Puis les 4 barrages, les 4 quarts, les demies, les finales.
+// `positions` = rangs dans l'ordre de passage des poules (voir poolOrderFor).
 function maindrawScheduleRows(format, courtCount = 2) {
   const poolRows = [];
   for (let round = 0; round < 3; round++) {
     if (format === "16") {
-      const groups = courtCount === 4 ? [["A", "B"], ["C", "D"]] : POOL_LETTERS.map((letter) => [letter]);
-      groups.forEach((letters) => poolRows.push({ kind: "poolRound", pools: letters.map((l) => `Poule ${l}`), round }));
+      const groups = courtCount === 4 ? [[0, 1], [2, 3]] : [[0], [1], [2], [3]];
+      groups.forEach((positions) => poolRows.push({ kind: "poolRound", positions, round }));
     } else {
-      const groups = courtCount === 4 ? [["A", "B", "C", "D"]] : [["B", "C"], ["A", "D"]];
-      groups.forEach((letters) => poolRows.push({ kind: "poolMatch", pools: letters.map((l) => `Poule ${l}`), round }));
+      // Sur 4 terrains, les 4 poules en même temps : A, B, C, D sur les terrains 1 à 4
+      // (rangs 2, 0, 1, 3 dans l'ordre par défaut B, C, A, D).
+      const groups = courtCount === 4 ? [[2, 0, 1, 3]] : [[0, 1], [2, 3]];
+      groups.forEach((positions) => poolRows.push({ kind: "poolMatch", positions, round }));
     }
   }
   return [...poolRows, ...(courtCount === 4 ? BRACKET_SCHEDULE_ROWS_4_COURTS : BRACKET_SCHEDULE_ROWS)];
@@ -421,13 +448,15 @@ function qualifRoundSlots(letter, round) {
 // Ce qui se joue dans la colonne `terrainIndex` d'une ligne de planning : soit un
 // match de poule du Maindraw (repéré par sa poule et son rang parmi les matchs de la
 // poule, dans l'ordre de création), soit un match à slot fixe. null = terrain libre.
-function scheduleCell(row, terrainIndex) {
+// `poolOrder` = ordre de passage des poules de la catégorie du terrain (day.poolOrders).
+function scheduleCell(row, terrainIndex, poolOrder = defaultPoolOrder(null)) {
+  const poolAt = (position) => (position === undefined ? null : `Poule ${poolOrder[position]}`);
   if (row.kind === "poolMatch") {
-    const pool = row.pools[terrainIndex];
+    const pool = poolAt(row.positions[terrainIndex]);
     return pool ? { poolLabel: pool, matchIndex: row.round, label: `${pool} · Tour ${row.round + 1}` } : null;
   }
   if (row.kind === "poolRound") {
-    const pool = row.pools[Math.floor(terrainIndex / 2)];
+    const pool = poolAt(row.positions[Math.floor(terrainIndex / 2)]);
     if (!pool) return null;
     return { poolLabel: pool, matchIndex: 2 * row.round + (terrainIndex % 2), label: `${pool} · Tour ${row.round + 1}` };
   }
@@ -522,6 +551,7 @@ function buildSchedules(settings) {
     source,
     courts,
     categories: [...new Set(courts.map((court) => court.category))],
+    poolOrders: Object.fromEntries(CATEGORIES.map((category) => [category, poolOrderFor(settings, category)])),
     rows: computeScheduleTimes(rows, settings[`${key}_start`], settings),
   });
 
