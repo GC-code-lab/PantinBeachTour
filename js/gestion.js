@@ -945,8 +945,76 @@ function randomItem(list) {
 
 async function showDevToolsIfOwner() {
   const ownerEmail = await fetchOwnerEmail();
-  devTools.hidden = !(ownerEmail && ownerEmail === currentUserEmail);
+  const isOwner = Boolean(ownerEmail) && ownerEmail === currentUserEmail;
+  devTools.hidden = !isOwner;
+  devScoresTools.hidden = !isOwner;
 }
+
+// --- Outil développeur : scores test (onglet Matchs & Résultats) ---
+// Même visibilité que "Équipes test". Donne un score aléatoire (valide pour le format
+// du match) à chaque match de la catégorie sélectionnée qui a ses deux équipes et pas
+// encore de score, en passant par saveMatchSets : vainqueurs placés au tour suivant
+// comme pour une vraie saisie. Les tours suivants se remplissent au clic d'après ;
+// les boutons de génération (barrages de qualif, Maindraw, tableau final) restent à
+// cliquer à la main.
+const devScoresTools = document.getElementById("dev-scores-tools");
+const devScoresButton = document.getElementById("dev-random-scores");
+const devScoresMessage = document.getElementById("dev-scores-message");
+
+// Un set valide : le vainqueur atteint la cible avec 2 points d'écart, ou va en
+// prolongation (écart exactement 2), parfois.
+function randomSetScores(target, team1Wins) {
+  let winner;
+  let loser;
+  if (Math.random() < 0.15) {
+    winner = target + 1 + Math.floor(Math.random() * 4);
+    loser = winner - 2;
+  } else {
+    winner = target;
+    loser = Math.floor(Math.random() * (target - 1));
+  }
+  return team1Wins ? { score1: winner, score2: loser } : { score1: loser, score2: winner };
+}
+
+function randomMatchSets(phase) {
+  const team1Wins = Math.random() < 0.5;
+  let setWinners;
+  if (requiredSetWins(phase) === 1) setWinners = [team1Wins];
+  else if (Math.random() < 0.35) setWinners = Math.random() < 0.5 ? [team1Wins, !team1Wins, team1Wins] : [!team1Wins, team1Wins, team1Wins];
+  else setWinners = [team1Wins, team1Wins];
+  return setWinners.map((wins1, index) => ({
+    setNumber: index + 1,
+    ...randomSetScores(setTargetPoints(phase, index + 1), wins1),
+  }));
+}
+
+devScoresButton.addEventListener("click", async () => {
+  const { data: matches, error } = await supabaseClient
+    .from("matches")
+    .select("*, sets(*)")
+    .eq("category", currentCategory)
+    .order("id", { ascending: true });
+  if (error) {
+    devScoresMessage.textContent = "Erreur : " + error.message;
+    devScoresMessage.style.color = "var(--color-coral)";
+    return;
+  }
+
+  const playable = matches.filter((m) => m.team1_id && m.team2_id && (!m.sets || m.sets.length === 0));
+  if (playable.length === 0) {
+    devScoresMessage.textContent = "Aucun match à jouer.";
+    devScoresMessage.style.color = "var(--color-coral)";
+    return;
+  }
+
+  devScoresButton.disabled = true;
+  for (const match of playable) {
+    await saveMatchSets(match, randomMatchSets(match.phase), { reload: false });
+  }
+  devScoresButton.disabled = false;
+  devScoresMessage.textContent = "";
+  loadAdminData();
+});
 
 devGenerateButton.addEventListener("click", async () => {
   const category = currentCategory;
@@ -1739,8 +1807,9 @@ async function clearMatchSets(match) {
 // supprimés. Le statut du match et la propagation au tour suivant suivent le
 // nouveau résultat : si le vainqueur change (ou si le match n'est plus tranché),
 // l'ancienne propagation est défaite — bloqué si le match suivant a déjà été joué.
-// Retourne false si l'action a été bloquée.
-async function saveMatchSets(match, enteredSets) {
+// Retourne false si l'action a été bloquée. `reload: false` : sans recharger la page
+// (enregistrements en série, voir "Scores test").
+async function saveMatchSets(match, enteredSets, { reload = true } = {}) {
   const previous = matchResult(match);
   const next = matchResult({
     ...match,
@@ -1784,7 +1853,7 @@ async function saveMatchSets(match, enteredSets) {
   if (resultChanged) await applyPropagation(match, next);
 
   forgetDrafts(match);
-  loadAdminData();
+  if (reload) loadAdminData();
   return true;
 }
 

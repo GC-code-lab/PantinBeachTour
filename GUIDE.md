@@ -103,6 +103,8 @@ Le formulaire pour inscrire une équipe : Nom/Prénom des deux joueurs (Nom mis 
 - **Effacer** : vider tous les champs du match puis "Enregistrer" **supprime** le score et remet le match "à venir", en défaisant l'avancée au tour suivant.
 - Dans les deux cas, si le tour suivant a **déjà été joué** avec l'équipe concernée, le site bloque et affiche un message : il faut d'abord effacer le score de ce match suivant, puis remonter le tableau pas à pas.
 
+**Scores test (Propriétaire uniquement)** : un bouton **"🧪 Scores test"**, en haut de l'onglet, visible seulement pour le compte Propriétaire. Il donne un score aléatoire (valide pour le format du match : 1 set, ou 2-0 / 2-1 avec tie-break, parfois des prolongations) à **tous les matchs jouables** de la catégorie sélectionnée — ceux dont les deux équipes sont connues et qui n'ont pas encore de score. Les vainqueurs avancent au tour suivant comme pour une vraie saisie : on reclique pour jouer le tour d'après. Les boutons de génération (barrages de qualif, poules du Maindraw, tableau final) restent à cliquer à la main entre deux.
+
 **Places pas encore connues** : tant qu'une équipe n'est pas connue, la ligne de match indique d'où elle viendra ("2e Poule C", "Vainqueur Barrage 2", "Perdant Demi 1"...).
 
 ---
@@ -225,7 +227,7 @@ Ton compte (Gabriel) a un statut à part, codé en dur **dans la base de donnée
 - Il s'affiche en haut de la liste "Comptes", avec un badge **"Propriétaire"** au lieu de "Admin", et personne (même toi) ne peut lui retirer ses droits admin via l'interface.
 - C'est le **seul** compte qui peut rétrograder un autre admin (les autres admins ne le peuvent pas entre eux).
 - C'est le **seul** compte qui voit un bouton **"Supprimer"** à côté de chaque compte (sauf le sien) — supprime définitivement le compte (email + mot de passe + rôle). Irréversible, avec une confirmation avant.
-- C'est le **seul** compte qui voit le bouton **"🧪 Équipes test"** de l'onglet Inscription (voir section 4).
+- C'est le **seul** compte qui voit les boutons de test **"🧪 Équipes test"** (onglet Inscription) et **"🧪 Scores test"** (onglet Matchs & Résultats) — voir section 4.
 - C'est aussi le **seul** compte qui voit un bouton **"Supprimer ce tournoi"** sur la page publique Palmarès (voir section 5) — pour rattraper une erreur de sauvegarde.
 
 Si un jour tu changes d'adresse email principale, il faut redemander à Claude de mettre à jour cette adresse dans les fonctions SQL correspondantes.
@@ -514,3 +516,5 @@ Pas de framework ni d'étape de build : chaque page HTML charge, dans cet ordre 
 **Onglet Formule allégé** (11/12/2026) : ordre des blocs Formule → Jours → Formats des matchs → Horaires → Lancer le tournoi. Le bloc Horaires devient une case à cocher qui déplie/replie les réglages (décochée par défaut), sans texte d'explication ni bouton "Enregistrer" (enregistrement à chaque changement, comme les autres blocs), et la phrase "Fin prévue : …" est remplacée par un simple "fin 17h30" à côté de chaque heure de début (une mini-frise a été essayée puis retirée, jugée moche).
 
 **Bouton "Équipes test"** (11/12/2026) : pour tester le site sans saisir des équipes à la main, un bouton réservé au compte Propriétaire (même détection que les autres droits du Propriétaire : `fetchOwnerEmail`) génère des équipes aux noms aléatoires (50 noms, 20 prénoms par catégorie, points 0-499) jusqu'au nombre attendu par la formule. Visibilité côté interface seulement : l'insertion reste soumise aux règles habituelles (admin).
+
+**Bouton "Scores test"** (11/12/2026) : complément de "Équipes test", même visibilité (Propriétaire). Remplit au hasard les matchs jouables de la catégorie, tour par tour (un clic = un tour), via le même enregistrement que la saisie manuelle (`saveMatchSets`, avec une option `reload: false` pour enchaîner les matchs sans recharger la page à chacun).
