@@ -27,8 +27,6 @@ tabButtons.forEach((button) => {
     tabPanels.forEach((panel) => (panel.hidden = true));
     button.classList.add("active");
     document.getElementById(button.dataset.tab).hidden = false;
-    // Des scores ont pu être saisis depuis : le verrouillage des formats est à rafraîchir.
-    if (button.dataset.tab === "tab-formule") renderMatchFormatsForm();
   });
 });
 
@@ -220,7 +218,8 @@ supabaseClient.auth.onAuthStateChange(async (_event, session) => {
     .maybeSingle();
   applyRoleUI(profile ? profile.role : null);
 
-  loadTournamentFormats();
+  // Les réglages d'abord : loadAdminData en dépend (formats de jeu, tournoi lancé).
+  await loadTournamentFormats();
   loadAdminData();
 });
 
@@ -242,7 +241,7 @@ async function loadTournamentFormats() {
   renderFormatButtons();
   applyTabVisibility();
   renderDaysForm();
-  renderMatchFormatsForm();
+  renderLaunchState();
   renderTimingForm();
 }
 
@@ -255,7 +254,7 @@ function renderFormatButtons() {
 formatButtons.forEach((button) => {
   button.addEventListener("click", async () => {
     const format = button.dataset.format;
-    if (format === currentFormat) return;
+    if (format === currentFormat || isLaunched()) return;
 
     // Bloqué dès qu'un score existe (n'importe quelle catégorie/phase) : au-delà de
     // ce point, changer de formule n'aurait plus de sens (le tournoi est en cours).
@@ -311,25 +310,12 @@ formatButtons.forEach((button) => {
     renderFormatButtons();
     applyTabVisibility();
     renderDaysForm();
-    renderMatchFormatsForm();
+    renderLaunchState();
     renderTimingForm();
-    flashSaved(formatMessage);
+    formatMessage.textContent = "";
     loadAdminData();
   });
 });
-
-// Petit voyant vert "enregistré" (onglet Formule) : ajouté au bout de `container`,
-// il s'efface tout seul après quelques secondes (animation CSS .saved-dot). Dans un
-// paragraphe de message, il remplace l'éventuel message d'erreur précédent.
-function flashSaved(container) {
-  if (container.classList.contains("form-message")) container.textContent = "";
-  container.querySelectorAll(".saved-dot").forEach((dot) => dot.remove());
-  const dot = document.createElement("span");
-  dot.className = "saved-dot";
-  dot.title = "Enregistré";
-  dot.addEventListener("animationend", () => dot.remove());
-  container.appendChild(dot);
-}
 
 // --- Jours (onglet Formule) ---
 // Formules "12" et "16" : Hommes et Femmes le même jour (2 terrains chacun), ou une
@@ -373,7 +359,7 @@ async function saveDaysForm() {
   tournamentSettings = { ...tournamentSettings, ...values };
   renderDaysForm();
   updateTimingPreview();
-  flashSaved(daysMessage);
+  daysMessage.textContent = "";
 }
 
 daysModeInputs.forEach((input) => input.addEventListener("change", saveDaysForm));
@@ -384,26 +370,16 @@ daysSaturdaySelect.addEventListener("change", saveDaysForm);
 // barrages de qualif en formule "12-quali16") : 1 set à 21, 2 sets à 15 ou 2 sets à 21.
 // Stocké dans tournament_formats.match_formats ({ poule: "1x21", ... }), complété par
 // les valeurs par défaut de la formule (voir resolveMatchFormats). Enregistré dès qu'on
-// change un choix. Un type est verrouillé dès qu'un de ses matchs a un score : changer
-// son format rendrait incohérents des matchs déjà joués (gagnant, statut, propagation).
+// change un choix. Figé une fois le tournoi lancé (voir "Lancement" plus bas).
 const matchFormatsSection = document.getElementById("match-formats-section");
 const matchFormatsList = document.getElementById("match-formats-list");
 const matchFormatsMessage = document.getElementById("match-formats-message");
 
-// Types de match (clés de MATCH_TYPES) dont au moins un match a un score, ou null en
-// cas d'erreur de lecture.
-async function fetchScoredMatchTypes() {
-  const { data, error } = await supabaseClient.from("matches").select("phase, sets(id)");
-  if (error) return null;
-  return new Set(data.filter((m) => m.sets && m.sets.length > 0).map((m) => matchTypeOfPhase(m.phase)));
-}
-
-async function renderMatchFormatsForm() {
+function renderMatchFormatsForm() {
   matchFormatsSection.hidden = currentFormat === null;
   if (currentFormat === null) return;
 
   const formats = resolveMatchFormats(tournamentSettings);
-  const scoredTypes = (await fetchScoredMatchTypes()) || new Set();
   matchFormatsList.innerHTML = "";
 
   matchTypesFor(currentFormat).forEach((type) => {
@@ -424,31 +400,16 @@ async function renderMatchFormatsForm() {
       select.appendChild(option);
     });
     select.value = formats[type.key];
-    const locked = scoredTypes.has(type.key);
-    select.disabled = locked;
+    select.disabled = isLaunched();
     select.addEventListener("change", () => saveMatchFormat(type, select.value));
     row.appendChild(select);
-
-    if (locked) {
-      const lock = document.createElement("span");
-      lock.className = "form-message";
-      lock.textContent = "🔒";
-      lock.title = "Des scores ont été saisis : format verrouillé";
-      row.appendChild(lock);
-    }
 
     matchFormatsList.appendChild(row);
   });
 }
 
 async function saveMatchFormat(type, value) {
-  // Re-vérifié au moment d'enregistrer : un score a pu être saisi depuis l'affichage.
-  const scoredTypes = await fetchScoredMatchTypes();
-  if (scoredTypes === null || scoredTypes.has(type.key)) {
-    alert(`Impossible de changer le format « ${type.label} » : des scores ont déjà été saisis pour ce type de match.`);
-    renderMatchFormatsForm();
-    return;
-  }
+  if (isLaunched()) return;
 
   const matchFormats = { ...resolveMatchFormats(tournamentSettings), [type.key]: value };
   const { error } = await supabaseClient
@@ -467,12 +428,70 @@ async function saveMatchFormat(type, value) {
 
   tournamentSettings = { ...tournamentSettings, match_formats: matchFormats };
   useMatchFormats(tournamentSettings);
-  await renderMatchFormatsForm();
   updateTimingPreview();
   matchFormatsMessage.textContent = "";
-  flashSaved(document.getElementById(`match-format-${type.key}`).parentElement);
-  loadAdminData(); // les lignes de saisie de score changent (1 ou 2 sets)
 }
+
+// --- Lancement du tournoi (onglet Formule) ---
+// L'organisateur choisit la formule et les formats, inscrit les équipes, puis "Lance"
+// le tournoi : formule et formats des matchs sont alors figés, et la génération des
+// poules devient possible (pas avant). Jours et horaires restent modifiables (retard
+// le jour J). Annulable par un admin tant qu'aucun score n'a été saisi.
+// Stocké dans tournament_formats.launched. Comme le reste de cette table, seul un
+// admin peut le modifier (RLS) ; le blocage de la formule n'est vérifié qu'ici.
+const launchSection = document.getElementById("launch-section");
+const launchButton = document.getElementById("launch-button");
+const launchedBlock = document.getElementById("launched-block");
+const unlaunchButton = document.getElementById("unlaunch-button");
+const launchMessage = document.getElementById("launch-message");
+
+function isLaunched() {
+  return Boolean(tournamentSettings.launched);
+}
+
+function renderLaunchState() {
+  launchSection.hidden = currentFormat === null;
+  launchButton.hidden = isLaunched();
+  launchedBlock.hidden = !isLaunched();
+  formatButtons.forEach((button) => {
+    button.disabled = isLaunched();
+  });
+  renderMatchFormatsForm();
+}
+
+async function setLaunched(launched) {
+  const { error } = await supabaseClient.from("tournament_formats").update({ launched }).eq("id", 1);
+  if (error) {
+    const missingColumns = /column/i.test(error.message);
+    launchMessage.textContent =
+      "Erreur : " + error.message + (missingColumns ? " — la requête SQL du lancement a-t-elle été lancée dans Supabase ?" : "");
+    launchMessage.style.color = "var(--color-coral)";
+    return;
+  }
+  launchMessage.textContent = "";
+  tournamentSettings = { ...tournamentSettings, launched };
+  renderLaunchState();
+  loadAdminData(); // boutons de génération des poules
+}
+
+launchButton.addEventListener("click", () => {
+  const confirmed = confirm("Lancer le tournoi ? La formule et les formats des matchs ne pourront plus être changés.");
+  if (confirmed) setLaunched(true);
+});
+
+unlaunchButton.addEventListener("click", async () => {
+  const { count, error } = await supabaseClient.from("sets").select("id", { count: "exact", head: true });
+  if (error) {
+    launchMessage.textContent = "Erreur : " + error.message;
+    launchMessage.style.color = "var(--color-coral)";
+    return;
+  }
+  if (count > 0) {
+    alert("Impossible d'annuler le lancement : des scores ont déjà été saisis.");
+    return;
+  }
+  if (confirm("Annuler le lancement ? La formule et les formats redeviennent modifiables.")) setLaunched(false);
+});
 
 // --- Horaires (onglet Formule) ---
 // Heure de début de chaque journée + durée d'un match selon son format. Les heures
@@ -569,7 +588,7 @@ timingForm.addEventListener("submit", async (event) => {
   }
 
   tournamentSettings = { ...tournamentSettings, ...values };
-  flashSaved(timingMessage);
+  timingMessage.textContent = "";
 });
 
 const accountsList = document.getElementById("accounts-list");
@@ -1035,13 +1054,17 @@ async function resetQualif(category) {
 
 function renderGenerateControls(count) {
   const isQuali16 = currentFormat === "12-quali16";
+  const launched = isLaunched();
 
-  generate12Button.hidden = isQuali16 || count !== 12;
-  generate16Button.hidden = isQuali16 || count !== 16;
-  generateQualifPoolsButton.hidden = !isQuali16 || count !== 24;
+  generate12Button.hidden = !launched || isQuali16 || count !== 12;
+  generate16Button.hidden = !launched || isQuali16 || count !== 16;
+  generateQualifPoolsButton.hidden = !launched || !isQuali16 || count !== 24;
   qualifSeedPreview.hidden = !isQuali16;
 
-  if (isQuali16) {
+  if (!launched) {
+    generateMessage.textContent = "Lance le tournoi (onglet Formule) pour générer les poules.";
+    if (isQuali16) renderQualifSeedPreview();
+  } else if (isQuali16) {
     generateMessage.textContent =
       count === 24 ? "" : `La catégorie ${currentCategory} doit compter 24 équipes pour générer les poules de qualification (actuellement ${count}).`;
     renderQualifSeedPreview();
@@ -1353,6 +1376,7 @@ async function createMaindrawPoolsAndMatches(teamsInOrder, category) {
 }
 
 async function generatePools(teamCount) {
+  if (!isLaunched()) return;
   if (seedTeams.length < teamCount) {
     alert(`Il faut au moins ${teamCount} équipes classées (catégorie ${currentCategory}) pour générer ce tableau.`);
     return;
@@ -1381,6 +1405,7 @@ generate16Button.addEventListener("click", () => generatePools(16));
 // (encodées dans le `slot`) portent le regroupement, pour ne jamais interférer
 // avec les contrôles qui comptent "4 poules" côté Maindraw (generateBracketButton).
 async function generateQualifPools() {
+  if (!isLaunched()) return;
   if (seedTeams.length < 24) {
     alert(`Il faut au moins 24 équipes classées (catégorie ${currentCategory}) pour générer les poules de qualification.`);
     return;

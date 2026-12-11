@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gestion du tournoi — Sand System Tournament</title>
-  <link rel="stylesheet" href="css/style.css?v=73">
+  <link rel="stylesheet" href="css/style.css?v=74">
 </head>
 <body>
   <header class="site-header">
@@ -66,6 +66,15 @@
           <h3>Formats des matchs</h3>
           <div id="match-formats-list" class="match-formats-list"></div>
           <p id="match-formats-message" class="form-message"></p>
+        </div>
+
+        <div id="launch-section" class="days-section" hidden>
+          <button id="launch-button" type="button" class="button">Lancer le tournoi</button>
+          <div id="launched-block" class="launched-block" hidden>
+            <span class="badge badge-launched">Tournoi lancé</span>
+            <button id="unlaunch-button" type="button" class="button button-danger button-sm">Annuler le lancement</button>
+          </div>
+          <p id="launch-message" class="form-message"></p>
         </div>
       </section>
 
@@ -344,6 +353,6 @@
   <script src="js/supabaseClient.js?v=1"></script>
   <script src="js/tournoi-commun.js?v=6"></script>
   <script src="js/nav.js?v=6"></script>
-  <script src="js/gestion.js?v=78"></script>
+  <script src="js/gestion.js?v=79"></script>
 </body>
 </html>

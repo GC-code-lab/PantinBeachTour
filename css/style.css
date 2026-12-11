@@ -393,24 +393,29 @@ section {
   width: auto;
 }
 
-/* Voyant vert "enregistré" (onglet Formule), qui s'efface tout seul. */
-.saved-dot {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--color-success);
-  animation: saved-dot-fade 2.5s ease-in forwards;
+/* Lancement du tournoi (onglet Formule). */
+.launched-block {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
 }
 
-@keyframes saved-dot-fade {
-  0%,
-  70% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
+.badge.badge-launched {
+  background: var(--color-success);
+  color: white;
+}
+
+/* Formule figée (tournoi lancé) : les cartes ne réagissent plus. */
+.format-card:disabled,
+.format-card:disabled:hover {
+  cursor: default;
+  transform: none;
+  box-shadow: var(--shadow-sm);
+}
+
+.format-card:disabled:not(.active) {
+  opacity: 0.5;
 }
 
 .category-toggle {
